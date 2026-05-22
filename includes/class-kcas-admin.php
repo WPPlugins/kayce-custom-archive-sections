@@ -52,7 +52,7 @@ class KCAS_Admin
 	);
 
 	/** @var string[] */
-	private static $allowed_positions = array('before', 'after');
+	private static $allowed_positions = array('before_content', 'before', 'after');
 
 	/** @var string[] */
 	private static $allowed_visibilities = array('all', 'logged_in', 'logged_out');
@@ -90,6 +90,21 @@ class KCAS_Admin
 		// Row actions — Duplicate.
 		add_filter('post_row_actions', array($this, 'add_row_actions'), 10, 2);
 		add_action('admin_post_kcas_duplicate_section', array($this, 'handle_duplicate'));
+
+		// Empty state.
+		add_action('admin_footer-edit.php', array($this, 'render_empty_state'));
+
+		// Quick Edit.
+		add_action('quick_edit_custom_box', array($this, 'render_quick_edit_fields'), 10, 2);
+
+		// Bulk actions.
+		add_filter('bulk_actions-edit-' . $this->post_type,        array($this, 'add_bulk_actions'));
+		add_filter('handle_bulk_actions-edit-' . $this->post_type, array($this, 'handle_bulk_actions'), 10, 3);
+		add_action('admin_notices', array($this, 'bulk_action_notice'));
+
+		// Sortable columns.
+		add_filter('manage_edit-' . $this->post_type . '_sortable_columns', array($this, 'register_sortable_columns'));
+		add_action('pre_get_posts', array($this, 'handle_column_orderby'));
 	}
 
 	// =========================================================================
@@ -176,126 +191,151 @@ class KCAS_Admin
 		$all_cats = get_categories(array('hide_empty' => false, 'orderby' => 'name', 'order' => 'ASC'));
 ?>
 
-<?php /* ── Active toggle ── */ ?>
-<div class="kcas-field-group">
-    <label class="kcas-active-label">
-        <input type="checkbox" name="kcas_active" value="1" <?php checked($active, '1'); ?> />
-        <strong><?php esc_html_e('Active — display this section', 'kayce-custom-archive-sections'); ?></strong>
-    </label>
-    <p class="kcas-meta-help">
-        <?php esc_html_e('Uncheck to hide this section without deleting it.', 'kayce-custom-archive-sections'); ?>
-    </p>
-</div>
+		<?php /* ── Active toggle ── */ ?>
+		<div class="kcas-section kcas-section--active">
+			<label class="kcas-toggle">
+				<input type="checkbox" name="kcas_active" value="1" <?php checked($active, '1'); ?> />
+				<span class="kcas-toggle-track">
+					<span class="kcas-toggle-thumb"></span>
+				</span>
+				<span class="kcas-toggle-label">
+					<span class="kcas-toggle-on"><?php esc_html_e('Active', 'kayce-custom-archive-sections'); ?></span>
+					<span class="kcas-toggle-off"><?php esc_html_e('Inactive', 'kayce-custom-archive-sections'); ?></span>
+					<span class="kcas-toggle-hint"><?php esc_html_e('— showing on frontend', 'kayce-custom-archive-sections'); ?></span>
+					<span class="kcas-toggle-hint kcas-toggle-hint--off"><?php esc_html_e('— hidden from frontend', 'kayce-custom-archive-sections'); ?></span>
+				</span>
+			</label>
+		</div>
 
-<?php /* ── Location ── */ ?>
-<div class="kcas-field-group">
-    <p class="kcas-field-title">
-        <?php esc_html_e('Where should this section appear?', 'kayce-custom-archive-sections'); ?></p>
-    <p class="kcas-meta-help">
-        <?php esc_html_e('Choose the archive pages that will display this section.', 'kayce-custom-archive-sections'); ?>
-    </p>
+		<div class="kcas-divider"></div>
 
-    <div class="kcas-inline-options" id="kcas-location-options">
-        <?php
-				$location_options = array(
-					''                    => __('Disabled (do not display)', 'kayce-custom-archive-sections'),
-					'blog_index'          => __('Blog index (posts page)', 'kayce-custom-archive-sections'),
-					'category_archives'   => __('All category archives', 'kayce-custom-archive-sections'),
-					'specific_categories' => __('Specific categories only', 'kayce-custom-archive-sections'),
-					'single_post' 		  => __('Single Posts', 'kayce-custom-archive-section'),
-					'tag_archives'        => __('Tag archives', 'kayce-custom-archive-sections'),
-					'author_archives'     => __('Author archives', 'kayce-custom-archive-sections'),
-					'search_results'      => __('Search results page', 'kayce-custom-archive-sections'),
-					'date_archives'       => __('Date archives (day/month/year)', 'kayce-custom-archive-sections'),
-				);
+		<?php /* ── Location ── */ ?>
+		<div class="kcas-section">
+			<p class="kcas-section-label">
+				<span class="dashicons dashicons-location"></span>
+				<?php esc_html_e('Location', 'kayce-custom-archive-sections'); ?>
+			</p>
 
-				foreach ($location_options as $value => $label) :
-				?>
-        <label>
-            <input type="radio" name="kcas_location" value="<?php echo esc_attr($value); ?>"
-                <?php checked($location, $value); ?> />
-            <?php echo esc_html($label); ?>
-        </label>
-        <?php endforeach; ?>
-    </div>
-</div>
+			<?php
+			$location_options = array(
+				''                    => array( 'label' => __( 'Disabled',           'kayce-custom-archive-sections' ), 'icon' => 'dashicons-minus'          ),
+				'blog_index'          => array( 'label' => __( 'Blog index',         'kayce-custom-archive-sections' ), 'icon' => 'dashicons-admin-home'      ),
+				'category_archives'   => array( 'label' => __( 'All categories',     'kayce-custom-archive-sections' ), 'icon' => 'dashicons-category'        ),
+				'specific_categories' => array( 'label' => __( 'Specific categories','kayce-custom-archive-sections' ), 'icon' => 'dashicons-admin-links'     ),
+				'single_post'         => array( 'label' => __( 'Single posts',       'kayce-custom-archive-sections' ), 'icon' => 'dashicons-admin-post'      ),
+				'tag_archives'        => array( 'label' => __( 'Tag archives',       'kayce-custom-archive-sections' ), 'icon' => 'dashicons-tag'             ),
+				'author_archives'     => array( 'label' => __( 'Author archives',    'kayce-custom-archive-sections' ), 'icon' => 'dashicons-admin-users'     ),
+				'search_results'      => array( 'label' => __( 'Search results',     'kayce-custom-archive-sections' ), 'icon' => 'dashicons-search'          ),
+				'date_archives'       => array( 'label' => __( 'Date archives',      'kayce-custom-archive-sections' ), 'icon' => 'dashicons-calendar-alt'    ),
+			);
+			?>
+			<div class="kcas-location-grid" id="kcas-location-options">
+				<?php foreach ($location_options as $value => $opt) : ?>
+				<label class="kcas-location-card <?php echo ($location === $value) ? 'is-selected' : ''; ?>">
+					<input type="radio" name="kcas_location" value="<?php echo esc_attr($value); ?>" <?php checked($location, $value); ?> />
+					<span class="kcas-card-body">
+						<span class="dashicons <?php echo esc_attr($opt['icon']); ?>"></span>
+						<span class="kcas-card-label"><?php echo esc_html($opt['label']); ?></span>
+					</span>
+				</label>
+				<?php endforeach; ?>
+			</div>
+		</div>
 
-<?php /* ── Specific Categories (shown / hidden via JS) ── */ ?>
-<div class="kcas-field-group" id="kcas-categories-row"
-    style="<?php echo ('specific_categories' !== $location) ? 'display:none;' : ''; ?>">
-    <p class="kcas-field-title"><?php esc_html_e('Choose categories', 'kayce-custom-archive-sections'); ?></p>
-    <p class="kcas-meta-help">
-        <?php esc_html_e('The section will appear on the archive pages for the selected categories only.', 'kayce-custom-archive-sections'); ?>
-    </p>
+		<?php /* ── Specific Categories (shown / hidden via JS) ── */ ?>
+		<div class="kcas-section" id="kcas-categories-row"
+			style="<?php echo ('specific_categories' !== $location) ? 'display:none;' : ''; ?>">
+			<p class="kcas-section-label">
+				<span class="dashicons dashicons-admin-links"></span>
+				<?php esc_html_e('Categories', 'kayce-custom-archive-sections'); ?>
+			</p>
+			<?php if (! empty($all_cats)) : ?>
+				<div class="kcas-cat-search-wrap">
+					<span class="dashicons dashicons-search kcas-cat-search-icon"></span>
+					<input
+						type="text"
+						id="kcas-cat-search"
+						class="kcas-cat-search"
+						placeholder="<?php esc_attr_e('Filter categories…', 'kayce-custom-archive-sections'); ?>"
+						autocomplete="off"
+					/>
+				</div>
+				<div class="kcas-category-list">
+					<?php foreach ($all_cats as $cat) :
+						$is_checked = in_array((int) $cat->term_id, array_map('intval', $categories), true);
+					?>
+					<label class="kcas-cat-item <?php echo $is_checked ? 'is-checked' : ''; ?>">
+						<input type="checkbox" name="kcas_categories[]" value="<?php echo esc_attr($cat->term_id); ?>"
+							<?php checked($is_checked); ?> />
+						<span class="kcas-cat-name"><?php echo esc_html($cat->name); ?></span>
+						<span class="kcas-cat-count"><?php echo (int) $cat->count; ?></span>
+					</label>
+					<?php endforeach; ?>
+				</div>
+			<?php else : ?>
+				<p class="kcas-empty-note"><?php esc_html_e('No categories found.', 'kayce-custom-archive-sections'); ?></p>
+			<?php endif; ?>
+		</div>
 
-    <?php if (! empty($all_cats)) : ?>
-    <div class="kcas-category-list">
-        <?php foreach ($all_cats as $cat) : ?>
-        <label>
-            <input type="checkbox" name="kcas_categories[]" value="<?php echo esc_attr($cat->term_id); ?>"
-                <?php checked(in_array((int) $cat->term_id, array_map('intval', $categories), true)); ?> />
-            <?php echo esc_html($cat->name); ?>
-            <span class="kcas-cat-count">(<?php echo (int) $cat->count; ?>)</span>
-        </label>
-        <?php endforeach; ?>
-    </div>
-    <?php else : ?>
-    <p class="kcas-meta-help"><?php esc_html_e('No categories found.', 'kayce-custom-archive-sections'); ?></p>
-    <?php endif; ?>
-</div>
+		<div class="kcas-divider"></div>
 
-<?php /* ── Position ── */ ?>
-<div class="kcas-field-group">
-    <p class="kcas-field-title"><?php esc_html_e('Position on archive page', 'kayce-custom-archive-sections'); ?></p>
-    <p class="kcas-meta-help">
-        <?php esc_html_e('Should this section appear before or after the list of posts?', 'kayce-custom-archive-sections'); ?>
-    </p>
+		<?php /* ── Position ── */ ?>
+		<div class="kcas-section" id="kcas-position-row">
+			<p class="kcas-section-label">
+				<span class="dashicons dashicons-sort"></span>
+				<?php esc_html_e('Position', 'kayce-custom-archive-sections'); ?>
+			</p>
+			<div class="kcas-btn-group kcas-btn-group--3">
+				<label class="kcas-btn-option <?php echo ('before_content' === $position) ? 'is-selected' : ''; ?>">
+					<input type="radio" name="kcas_position" value="before_content" <?php checked($position, 'before_content'); ?> />
+					<span><span class="dashicons dashicons-layout"></span> <?php esc_html_e('After header', 'kayce-custom-archive-sections'); ?></span>
+				</label>
+				<label class="kcas-btn-option <?php echo ('before' === $position) ? 'is-selected' : ''; ?>">
+					<input type="radio" name="kcas_position" value="before" <?php checked($position, 'before'); ?> />
+					<span><span class="dashicons dashicons-arrow-up-alt2"></span> <?php esc_html_e('Before posts', 'kayce-custom-archive-sections'); ?></span>
+				</label>
+				<label class="kcas-btn-option <?php echo ('after' === $position) ? 'is-selected' : ''; ?>">
+					<input type="radio" name="kcas_position" value="after" <?php checked($position, 'after'); ?> />
+					<span><span class="dashicons dashicons-arrow-down-alt2"></span> <?php esc_html_e('After posts', 'kayce-custom-archive-sections'); ?></span>
+				</label>
+			</div>
+		</div>
 
-    <div class="kcas-inline-options">
-        <label>
-            <input type="radio" name="kcas_position" value="before" <?php checked($position, 'before'); ?> />
-            <?php esc_html_e('Before posts', 'kayce-custom-archive-sections'); ?>
-        </label>
-        <label>
-            <input type="radio" name="kcas_position" value="after" <?php checked($position, 'after'); ?> />
-            <?php esc_html_e('After posts', 'kayce-custom-archive-sections'); ?>
-        </label>
-    </div>
-</div>
+		<div class="kcas-divider"></div>
 
-<?php /* ── Visibility ── */ ?>
-<div class="kcas-field-group">
-    <p class="kcas-field-title"><?php esc_html_e('Show to', 'kayce-custom-archive-sections'); ?></p>
-    <p class="kcas-meta-help">
-        <?php esc_html_e('Control which visitors see this section.', 'kayce-custom-archive-sections'); ?></p>
+		<?php /* ── Visibility ── */ ?>
+		<div class="kcas-section">
+			<p class="kcas-section-label">
+				<span class="dashicons dashicons-visibility"></span>
+				<?php esc_html_e('Visibility', 'kayce-custom-archive-sections'); ?>
+			</p>
+			<div class="kcas-btn-group kcas-btn-group--3">
+				<label class="kcas-btn-option <?php echo ('all' === $visibility) ? 'is-selected' : ''; ?>">
+					<input type="radio" name="kcas_visibility" value="all" <?php checked($visibility, 'all'); ?> />
+					<span><span class="dashicons dashicons-groups"></span> <?php esc_html_e('Everyone', 'kayce-custom-archive-sections'); ?></span>
+				</label>
+				<label class="kcas-btn-option <?php echo ('logged_in' === $visibility) ? 'is-selected' : ''; ?>">
+					<input type="radio" name="kcas_visibility" value="logged_in" <?php checked($visibility, 'logged_in'); ?> />
+					<span><span class="dashicons dashicons-lock"></span> <?php esc_html_e('Logged in', 'kayce-custom-archive-sections'); ?></span>
+				</label>
+				<label class="kcas-btn-option <?php echo ('logged_out' === $visibility) ? 'is-selected' : ''; ?>">
+					<input type="radio" name="kcas_visibility" value="logged_out" <?php checked($visibility, 'logged_out'); ?> />
+					<span><span class="dashicons dashicons-unlock"></span> <?php esc_html_e('Logged out', 'kayce-custom-archive-sections'); ?></span>
+				</label>
+			</div>
+		</div>
 
-    <div class="kcas-inline-options">
-        <label>
-            <input type="radio" name="kcas_visibility" value="all" <?php checked($visibility, 'all'); ?> />
-            <?php esc_html_e('Everyone', 'kayce-custom-archive-sections'); ?>
-        </label>
-        <label>
-            <input type="radio" name="kcas_visibility" value="logged_in" <?php checked($visibility, 'logged_in'); ?> />
-            <?php esc_html_e('Logged-in users only', 'kayce-custom-archive-sections'); ?>
-        </label>
-        <label>
-            <input type="radio" name="kcas_visibility" value="logged_out"
-                <?php checked($visibility, 'logged_out'); ?> />
-            <?php esc_html_e('Logged-out visitors only', 'kayce-custom-archive-sections'); ?>
-        </label>
-    </div>
-</div>
-
-<?php /* ── Preview link ── */ ?>
-<?php $preview_url = $this->get_preview_url($location, $categories); ?>
-<?php if ($preview_url) : ?>
-<div class="kcas-field-group kcas-preview-group">
-    <p class="kcas-field-title"><?php esc_html_e('Preview', 'kayce-custom-archive-sections'); ?></p>
-    <a href="<?php echo esc_url($preview_url); ?>" target="_blank" class="button button-small">
-        <?php esc_html_e('View archive page →', 'kayce-custom-archive-sections'); ?>
-    </a>
-</div>
-<?php endif; ?>
+		<?php /* ── Preview link ── */ ?>
+		<?php $preview_url = $this->get_preview_url($location, $categories); ?>
+		<?php if ($preview_url) : ?>
+			<div class="kcas-divider"></div>
+			<div class="kcas-section kcas-section--preview">
+				<a href="<?php echo esc_url($preview_url); ?>" target="_blank" class="kcas-preview-btn">
+					<span class="dashicons dashicons-external"></span>
+					<?php esc_html_e('Preview archive page', 'kayce-custom-archive-sections'); ?>
+				</a>
+			</div>
+		<?php endif; ?>
 
 <?php
 	}
@@ -326,7 +366,7 @@ class KCAS_Admin
 				return null;
 
 			case 'single_post':
-				$posts = get_posts(array('number' => 1, 'post_status' => 'publish'));
+				$posts = get_posts(array('numberposts' => 1, 'post_status' => 'publish'));
 				return !empty($posts) ? get_permalink($posts[0]->ID) : null;
 
 			case 'tag_archives':
@@ -359,11 +399,16 @@ class KCAS_Admin
 	 */
 	public function save_meta($post_id, $post)
 	{
-		if (! isset($_POST['kcas_meta_nonce'])) {
-			return;
-		}
-
-		if (! wp_verify_nonce(sanitize_key($_POST['kcas_meta_nonce']), 'kcas_save_meta')) {
+		// Accept either the full meta box nonce or the Quick Edit nonce.
+		if (isset($_POST['kcas_meta_nonce'])) {
+			if (! wp_verify_nonce(sanitize_key($_POST['kcas_meta_nonce']), 'kcas_save_meta')) {
+				return;
+			}
+		} elseif (isset($_POST['kcas_quick_edit_nonce'])) {
+			if (! wp_verify_nonce(sanitize_key($_POST['kcas_quick_edit_nonce']), 'kcas_quick_edit')) {
+				return;
+			}
+		} else {
 			return;
 		}
 
@@ -399,14 +444,21 @@ class KCAS_Admin
 		}
 
 		// ── Specific categories ───────────────────────────────────────────────
-		if ('specific_categories' === $location && ! empty($_POST['kcas_categories'])) {
-			// Sanitise: each value must be a positive integer (term ID).
-			$raw_cats = array_map('absint', (array) $_POST['kcas_categories']);
-			$cats     = array_filter($raw_cats); // remove zeros
-			update_post_meta($post_id, $this->meta_categories, array_values($cats));
-		} else {
-			delete_post_meta($post_id, $this->meta_categories);
+		// Only save/update when in specific_categories mode. When switching to
+		// a different location we intentionally keep the saved category IDs so
+		// the user does not have to reselect them if they switch back.
+		if ('specific_categories' === $location) {
+			if (! empty($_POST['kcas_categories'])) {
+				// Sanitise: each value must be a positive integer (term ID).
+				$raw_cats = array_map('absint', (array) $_POST['kcas_categories']);
+				$cats     = array_filter($raw_cats); // remove zeros
+				update_post_meta($post_id, $this->meta_categories, array_values($cats));
+			} else {
+				// User unchecked all categories while still on specific_categories.
+				delete_post_meta($post_id, $this->meta_categories);
+			}
 		}
+		// If location !== specific_categories, leave meta untouched (preserve selection).
 
 		// ── Position ──────────────────────────────────────────────────────────
 		$position = isset($_POST['kcas_position'])
@@ -470,7 +522,15 @@ class KCAS_Admin
 		switch ($column) {
 
 			case 'kcas_active':
-				$active = get_post_meta($post_id, $this->meta_active, true);
+				$active     = get_post_meta($post_id, $this->meta_active,     true);
+				$position   = get_post_meta($post_id, $this->meta_position,   true);
+				$visibility = get_post_meta($post_id, $this->meta_visibility, true);
+				// Hidden spans for Quick Edit JS population.
+				echo '<span class="kcas-qe-data" style="display:none;"'
+					. ' data-active="'     . esc_attr('' === $active     ? '1'       : $active)     . '"'
+					. ' data-position="'   . esc_attr('' === $position   ? 'before'  : $position)   . '"'
+					. ' data-visibility="' . esc_attr('' === $visibility ? 'all'     : $visibility) . '"'
+					. '></span>';
 				if ('1' === $active || '' === $active) {
 					echo '<span class="kcas-badge kcas-badge--active" title="' . esc_attr__('Active', 'kayce-custom-archive-sections') . '">&#10003; ' . esc_html__('Yes', 'kayce-custom-archive-sections') . '</span>';
 				} else {
@@ -485,6 +545,7 @@ class KCAS_Admin
 					'blog_index'          => esc_html__('Blog index', 'kayce-custom-archive-sections'),
 					'category_archives'   => esc_html__('All categories', 'kayce-custom-archive-sections'),
 					'specific_categories' => esc_html__('Specific categories', 'kayce-custom-archive-sections'),
+					'single_post' 		  => esc_html__('Single posts', 'kayce-custom-archive-sections'),
 					'tag_archives'        => esc_html__('Tags', 'kayce-custom-archive-sections'),
 					'author_archives'     => esc_html__('Authors', 'kayce-custom-archive-sections'),
 					'search_results'      => esc_html__('Search results', 'kayce-custom-archive-sections'),
@@ -517,11 +578,12 @@ class KCAS_Admin
 
 			case 'kcas_position':
 				$position = get_post_meta($post_id, $this->meta_position, true);
-				if ('after' === $position) {
-					esc_html_e('After posts', 'kayce-custom-archive-sections');
-				} else {
-					esc_html_e('Before posts', 'kayce-custom-archive-sections');
-				}
+				$pos_labels = array(
+					'before_content' => __('After header',  'kayce-custom-archive-sections'),
+					'before'         => __('Before posts',  'kayce-custom-archive-sections'),
+					'after'          => __('After posts',   'kayce-custom-archive-sections'),
+				);
+				echo esc_html(isset($pos_labels[$position]) ? $pos_labels[$position] : __('Before posts', 'kayce-custom-archive-sections'));
 				break;
 
 			case 'kcas_visibility':
@@ -645,5 +707,256 @@ class KCAS_Admin
 		// Send to the new draft's edit screen.
 		wp_safe_redirect(admin_url('post.php?action=edit&post=' . $new_id));
 		exit;
+	}
+
+	// =========================================================================
+	// Quick Edit (#16)
+	// =========================================================================
+
+	/**
+	 * Render the Quick Edit fields for our CPT.
+	 * Only outputs HTML once — triggered by the 'kcas_active' column.
+	 *
+	 * @param string $column_name
+	 * @param string $post_type
+	 */
+	public function render_quick_edit_fields($column_name, $post_type)
+	{
+		if ($post_type !== $this->post_type || 'kcas_active' !== $column_name) {
+			return;
+		}
+		?>
+		<fieldset class="inline-edit-col-right kcas-quick-edit-fields">
+			<div class="inline-edit-col">
+				<h4><?php esc_html_e('Archive Section Settings', 'kayce-custom-archive-sections'); ?></h4>
+				<?php wp_nonce_field('kcas_quick_edit', 'kcas_quick_edit_nonce'); ?>
+
+				<label class="kcas-qe-active-label">
+					<input type="checkbox" name="kcas_active" value="1" />
+					<span><?php esc_html_e('Active (display this section)', 'kayce-custom-archive-sections'); ?></span>
+				</label>
+
+				<label>
+					<span class="title"><?php esc_html_e('Position', 'kayce-custom-archive-sections'); ?></span>
+					<select name="kcas_position">
+						<option value="before_content"><?php esc_html_e('After header', 'kayce-custom-archive-sections'); ?></option>
+						<option value="before"><?php esc_html_e('Before posts', 'kayce-custom-archive-sections'); ?></option>
+						<option value="after"><?php esc_html_e('After posts', 'kayce-custom-archive-sections'); ?></option>
+					</select>
+				</label>
+
+				<label>
+					<span class="title"><?php esc_html_e('Show to', 'kayce-custom-archive-sections'); ?></span>
+					<select name="kcas_visibility">
+						<option value="all"><?php esc_html_e('Everyone', 'kayce-custom-archive-sections'); ?></option>
+						<option value="logged_in"><?php esc_html_e('Logged-in users only', 'kayce-custom-archive-sections'); ?></option>
+						<option value="logged_out"><?php esc_html_e('Logged-out visitors only', 'kayce-custom-archive-sections'); ?></option>
+					</select>
+				</label>
+			</div>
+		</fieldset>
+		<?php
+	}
+
+	// =========================================================================
+	// Bulk Actions (#17)
+	// =========================================================================
+
+	/**
+	 * Register "Activate" and "Deactivate" bulk actions.
+	 *
+	 * @param array $actions
+	 * @return array
+	 */
+	public function add_bulk_actions($actions)
+	{
+		$actions['kcas_activate']   = __('Activate',   'kayce-custom-archive-sections');
+		$actions['kcas_deactivate'] = __('Deactivate', 'kayce-custom-archive-sections');
+		return $actions;
+	}
+
+	/**
+	 * Handle the Activate / Deactivate bulk actions.
+	 *
+	 * @param string $redirect_to
+	 * @param string $action
+	 * @param int[]  $post_ids
+	 * @return string
+	 */
+	public function handle_bulk_actions($redirect_to, $action, $post_ids)
+	{
+		if (! in_array($action, array('kcas_activate', 'kcas_deactivate'), true)) {
+			return $redirect_to;
+		}
+
+		$value = ('kcas_activate' === $action) ? '1' : '0';
+		$count = 0;
+
+		foreach ($post_ids as $post_id) {
+			if (! current_user_can('edit_post', (int) $post_id)) {
+				continue;
+			}
+			if (get_post_type((int) $post_id) !== $this->post_type) {
+				continue;
+			}
+			update_post_meta((int) $post_id, $this->meta_active, $value);
+			$count++;
+		}
+
+		return add_query_arg(
+			array(
+				'kcas_bulk_action' => $action,
+				'kcas_bulk_count'  => $count,
+			),
+			$redirect_to
+		);
+	}
+
+	/**
+	 * Show an admin notice after a bulk action completes.
+	 */
+	public function bulk_action_notice()
+	{
+		$screen = get_current_screen();
+		if (! $screen || $screen->post_type !== $this->post_type) {
+			return;
+		}
+
+		if (empty($_GET['kcas_bulk_action']) || ! isset($_GET['kcas_bulk_count'])) {
+			return;
+		}
+
+		$action = sanitize_key($_GET['kcas_bulk_action']);
+		$count  = (int) $_GET['kcas_bulk_count'];
+
+		if ('kcas_activate' === $action) {
+			$message = sprintf(
+				/* translators: %d: number of sections activated */
+				_n('%d section activated.', '%d sections activated.', $count, 'kayce-custom-archive-sections'),
+				$count
+			);
+		} else {
+			$message = sprintf(
+				/* translators: %d: number of sections deactivated */
+				_n('%d section deactivated.', '%d sections deactivated.', $count, 'kayce-custom-archive-sections'),
+				$count
+			);
+		}
+
+		echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($message) . '</p></div>';
+	}
+
+	// =========================================================================
+	// Sortable Columns (#18)
+	// =========================================================================
+
+	/**
+	 * Declare which custom columns are sortable.
+	 *
+	 * @param array $columns
+	 * @return array
+	 */
+	public function register_sortable_columns($columns)
+	{
+		$columns['kcas_active']     = 'kcas_active';
+		$columns['kcas_location']   = 'kcas_location';
+		$columns['kcas_position']   = 'kcas_position';
+		$columns['kcas_visibility'] = 'kcas_visibility';
+		return $columns;
+	}
+
+	/**
+	 * Apply custom meta-based ordering when a sortable column is active.
+	 *
+	 * @param WP_Query $query
+	 */
+	public function handle_column_orderby($query)
+	{
+		if (! is_admin() || ! $query->is_main_query()) {
+			return;
+		}
+
+		if ($query->get('post_type') !== $this->post_type) {
+			return;
+		}
+
+		$orderby_map = array(
+			'kcas_active'     => $this->meta_active,
+			'kcas_location'   => $this->meta_location,
+			'kcas_position'   => $this->meta_position,
+			'kcas_visibility' => $this->meta_visibility,
+		);
+
+		$orderby = $query->get('orderby');
+		if (isset($orderby_map[$orderby])) {
+			$query->set('meta_key', $orderby_map[$orderby]);
+			$query->set('orderby',  'meta_value');
+		}
+	}
+
+	// =========================================================================
+	// Empty State
+	// =========================================================================
+
+	/**
+	 * Render a friendly empty-state card when no sections exist yet.
+	 * Injected via admin_footer-edit.php and shown via JS only when the
+	 * default "No posts found" row is present.
+	 */
+	public function render_empty_state()
+	{
+		$screen = get_current_screen();
+		if (! $screen || $screen->post_type !== $this->post_type) {
+			return;
+		}
+
+		$add_new_url = admin_url('post-new.php?post_type=' . $this->post_type);
+		?>
+		<style>
+			#kcas-empty-state {
+				display: none;
+				text-align: center;
+				padding: 48px 24px;
+				background: #fff;
+				border: 1px solid #dcdcde;
+				border-radius: 4px;
+				margin-top: 12px;
+			}
+			#kcas-empty-state .kcas-empty-icon {
+				font-size: 48px;
+				line-height: 1;
+				margin-bottom: 12px;
+			}
+			#kcas-empty-state h2 {
+				font-size: 20px;
+				font-weight: 600;
+				margin: 0 0 8px;
+				color: #1d2327;
+			}
+			#kcas-empty-state p {
+				color: #646970;
+				font-size: 14px;
+				margin: 0 0 20px;
+			}
+		</style>
+		<div id="kcas-empty-state">
+			<div class="kcas-empty-icon">&#9741;</div>
+			<h2><?php esc_html_e('No archive sections yet', 'kayce-custom-archive-sections'); ?></h2>
+			<p><?php esc_html_e('Create your first section and choose where it should appear on your archive pages.', 'kayce-custom-archive-sections'); ?></p>
+			<a href="<?php echo esc_url($add_new_url); ?>" class="button button-primary button-large">
+				<?php esc_html_e('Create your first section', 'kayce-custom-archive-sections'); ?>
+			</a>
+		</div>
+		<script>
+			(function () {
+				var noItems = document.querySelector('#the-list .no-items');
+				var emptyState = document.getElementById('kcas-empty-state');
+				if (noItems && emptyState) {
+					noItems.closest('table').style.display = 'none';
+					emptyState.style.display = 'block';
+				}
+			}());
+		</script>
+		<?php
 	}
 }
