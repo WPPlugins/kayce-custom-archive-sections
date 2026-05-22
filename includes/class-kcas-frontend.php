@@ -81,7 +81,7 @@ class KCAS_Frontend
 	 */
 	public function enqueue_frontend_assets()
 	{
-		if (! is_home() && ! is_category() && ! is_tag() && ! is_author() && ! is_search() && ! is_date() && ! is_single()) {
+		if (! is_home() && ! is_category() && ! is_tag() && ! is_author() && ! is_search() && ! is_date() && ! is_singular()) {
 			return;
 		}
 
@@ -168,8 +168,8 @@ class KCAS_Frontend
 			'storefront_after_header',         // WooCommerce Storefront
 			'hestia_after_header',             // Hestia
 			'bimber_site_after_header',        // Bimber
-			'colormag_before_primary_content', // ColorMag (ThemeGrill)
-			'tg_before_primary',               // ThemeGrill family fallback
+			'colormag_before_primary_content',  // ColorMag (ThemeGrill) — inside #cm-primary; JS lifts to full-width
+			'tg_before_primary',                // ThemeGrill family fallback
 			'blocksy:header:after',            // Blocksy
 			'hello_elementor_after_header',    // Hello Elementor
 			'divi_after_header',               // Divi
@@ -232,7 +232,24 @@ class KCAS_Frontend
 	// =========================================================================
 
 	/**
-	 * Wrap the core/query block with archive sections (block/FSE themes).
+	 * Wrap FSE blocks with archive sections (block/FSE themes).
+	 *
+	 * Three injection points are handled:
+	 *
+	 *  1. core/query (inherit:true) — archive pages (blog, category, tag, etc.)
+	 *     Injects before_content + before BEFORE the block, after AFTER the block.
+	 *     Works because the Query block is the first content element after the
+	 *     header template part on archive templates.
+	 *
+	 *  2. core/template-part (slug/area = "header") on singular pages
+	 *     Injects before_content AFTER the header template part — this is the
+	 *     true "after header, before page content" position. Runs before any
+	 *     post-specific blocks (title, featured image, etc.) are rendered.
+	 *
+	 *  3. core/post-content on singular pages
+	 *     Injects before BEFORE the block, after AFTER the block — so sections
+	 *     appear immediately before/after the post body text, not the featured
+	 *     image or title blocks that precede it in the template.
 	 *
 	 * @param string $block_content Rendered block HTML.
 	 * @param array  $block         Parsed block data.
@@ -240,45 +257,118 @@ class KCAS_Frontend
 	 */
 	public function inject_around_query_block($block_content, $block)
 	{
-		if ('core/query' !== $block['blockName']) {
-			return $block_content;
+		$block_name = isset($block['blockName']) ? $block['blockName'] : '';
+
+		// ── Path 1: archive pages via core/query (inherit:true) ──────────────────
+		if ('core/query' === $block_name) {
+			// Only wrap Query blocks that inherit the main archive query.
+			if (empty($block['attrs']['query']['inherit'])) {
+				return $block_content;
+			}
+
+			// Prevent injecting sections more than once per page load — some FSE themes
+			// place multiple core/query blocks with inherit:true on the same archive page.
+			static $archive_injected = false;
+			if ($archive_injected) {
+				return $block_content;
+			}
+
+			$locations = $this->resolve_locations();
+			if (empty($locations)) {
+				return $block_content;
+			}
+
+			$before = '';
+			$after  = '';
+
+			foreach ($locations as $loc) {
+				// 'before_content' on FSE archive templates: the Query block is the
+				// first content element after the header template part, so injecting
+				// before it is structurally equivalent to "after header".
+				$before .= $this->get_sections_html($loc['location'], 'before_content', $loc['extra']);
+				$before .= $this->get_sections_html($loc['location'], 'before', $loc['extra']);
+				$after  .= $this->get_sections_html($loc['location'], 'after',  $loc['extra']);
+			}
+
+			if (! $before && ! $after) {
+				return $block_content;
+			}
+
+			$archive_injected = true;
+			return $before . $block_content . $after;
 		}
 
-		// Only wrap Query blocks that inherit the main archive query.
-		if (empty($block['attrs']['query']['inherit'])) {
-			return $block_content;
+		// ── Path 2: "after header" + "before posts" on singular FSE pages ──────────
+		// On FSE single-post templates the featured image and post title/meta blocks
+		// sit between the header template part and core/post-content. Injecting
+		// before core/post-content therefore lands between the featured image and
+		// the post body — not what "before posts" means to a user.
+		//
+		// Instead we inject BOTH before_content and before sections right after
+		// the header template part (before the title, featured image, everything).
+		// Only the 'after' position stays anchored to core/post-content.
+		if ('core/template-part' === $block_name && is_singular()) {
+			$slug = isset($block['attrs']['slug']) ? $block['attrs']['slug'] : '';
+			$area = isset($block['attrs']['area']) ? $block['attrs']['area'] : '';
+
+			if ('header' !== $slug && 'header' !== $area) {
+				return $block_content;
+			}
+
+			static $header_injected = false;
+			if ($header_injected) {
+				return $block_content;
+			}
+
+			$locations = $this->resolve_locations();
+			if (empty($locations)) {
+				return $block_content;
+			}
+
+			$after_header = '';
+			foreach ($locations as $loc) {
+				// Both "After header" and "Before posts" inject here on singular pages —
+				// right after the site header, before the post title and featured image.
+				$after_header .= $this->get_sections_html($loc['location'], 'before_content', $loc['extra']);
+				$after_header .= $this->get_sections_html($loc['location'], 'before', $loc['extra']);
+			}
+
+			if (! $after_header) {
+				return $block_content;
+			}
+
+			$header_injected = true;
+			return $block_content . $after_header;
 		}
 
-		// Prevent injecting sections more than once per page load — some FSE themes
-		// place multiple core/query blocks with inherit:true on the same archive page.
-		static $injected = false;
-		if ($injected) {
-			return $block_content;
+		// ── Path 3: "after posts" on singular FSE pages ───────────────────────────
+		// Only the 'after' position hooks onto core/post-content — it appears right
+		// below the post body text, above the comments/navigation blocks.
+		if ('core/post-content' === $block_name && is_singular()) {
+			static $singular_injected = false;
+			if ($singular_injected) {
+				return $block_content;
+			}
+
+			$locations = $this->resolve_locations();
+			if (empty($locations)) {
+				return $block_content;
+			}
+
+			$after = '';
+			foreach ($locations as $loc) {
+				$after .= $this->get_sections_html($loc['location'], 'after', $loc['extra']);
+			}
+
+			if (! $after) {
+				return $block_content;
+			}
+
+			$singular_injected = true;
+			return $block_content . $after;
 		}
 
-		$locations = $this->resolve_locations();
-		if (empty($locations)) {
-			return $block_content;
-		}
-
-		$before = '';
-		$after  = '';
-
-		foreach ($locations as $loc) {
-			// 'before_content' on FSE themes: the Query block is already the first
-			// content after the header template part, so injecting before it is
-			// structurally equivalent to "after header". Merge with 'before' output.
-			$before .= $this->get_sections_html($loc['location'], 'before_content', $loc['extra']);
-			$before .= $this->get_sections_html($loc['location'], 'before', $loc['extra']);
-			$after  .= $this->get_sections_html($loc['location'], 'after',  $loc['extra']);
-		}
-
-		if (! $before && ! $after) {
-			return $block_content;
-		}
-
-		$injected = true;
-		return $before . $block_content . $after;
+		return $block_content;
 	}
 
 	// =========================================================================
@@ -343,13 +433,23 @@ class KCAS_Frontend
 	/**
 	 * Build and return the HTML for all sections matching a location + position.
 	 *
-	 * Checks the transient cache first. On a miss, runs the WP_Query,
-	 * applies visibility filters, builds the HTML, and stores it in cache.
+	 * Caching strategy — two-phase:
 	 *
-	 * Developer hooks are applied at every key stage (feature 5).
+	 *   Phase 1 (cached): WP_Query results — section post IDs and raw block
+	 *   markup. This is stored in a transient to eliminate repeated DB queries.
+	 *
+	 *   Phase 2 (always fresh): block rendering — apply_filters('the_content')
+	 *   is called on every request, never cached. This is intentional: WordPress
+	 *   generates dynamic layout class names (e.g. wp-container-*-is-layout-N)
+	 *   whose counter increments across blocks on the page. The corresponding CSS
+	 *   is output to wp_footer in the same request. If rendered HTML is cached and
+	 *   served on a later request, the class names no longer match the CSS — the
+	 *   layout breaks. Rendering fresh each time keeps class names and CSS in sync.
+	 *
+	 * Developer hooks are applied at every key stage.
 	 *
 	 * @param string $location One of the supported location slugs.
-	 * @param string $position 'before' or 'after'.
+	 * @param string $position 'before_content', 'before', or 'after'.
 	 * @param string $extra    Extra cache-key context (e.g. category ID).
 	 * @return string HTML string, or empty string if nothing to show.
 	 */
@@ -374,27 +474,44 @@ class KCAS_Frontend
 			return '';
 		}
 
-		// ── Cache check (feature 3a) ──────────────────────────────────────────
-		$cached = KCAS_Cache::get($location, $position, $extra);
-		if (false !== $cached) {
-			return $cached;
+		// ── Phase 1: query cache ──────────────────────────────────────────────
+		// Returns an array of ['id' => int, 'content' => string], or false on miss.
+		$sections_data = KCAS_Cache::get($location, $position, $extra);
+
+		if (false === $sections_data) {
+			// ── Developer hook: allow query arg modification (feature 5) ──────
+			$query_args = apply_filters(
+				'kcas_query_args',
+				$this->build_query_args($location, $position),
+				$location,
+				$position
+			);
+
+			$sections_query = new WP_Query($query_args);
+			$sections_data  = array();
+
+			if ($sections_query->have_posts()) {
+				while ($sections_query->have_posts()) {
+					$sections_query->the_post();
+					$sections_data[] = array(
+						'id'      => get_the_ID(),
+						'content' => get_the_content(),
+					);
+				}
+				wp_reset_postdata();
+			}
+
+			// Cache the data array (empty array for no results is a valid cache hit).
+			KCAS_Cache::set($location, $position, $sections_data, $extra);
 		}
 
-		// ── Developer hook: allow query arg modification (feature 5) ─────────
-		$query_args = apply_filters(
-			'kcas_query_args',
-			$this->build_query_args($location, $position),
-			$location,
-			$position
-		);
-
-		$sections_query = new WP_Query($query_args);
-
-		if (! $sections_query->have_posts()) {
-			// Cache the empty result too, to avoid repeated DB hits.
-			KCAS_Cache::set($location, $position, '', $extra);
+		if (empty($sections_data)) {
 			return '';
 		}
+
+		// ── Phase 2: render fresh ─────────────────────────────────────────────
+		// Blocks are rendered on every request so WordPress's dynamic layout
+		// class names (and their matching inline CSS) are always in sync.
 
 		// ── Developer action: fires before any sections HTML (feature 5) ─────
 		ob_start();
@@ -403,37 +520,34 @@ class KCAS_Frontend
 
 		$inner = '';
 
-		while ($sections_query->have_posts()) {
-			$sections_query->the_post();
-			$post_id      = get_the_ID();
-			$section_post = get_post(); // The kcas_section post — saved for restoration.
+		foreach ($sections_data as $section_data) {
+			$post_id      = (int) $section_data['id'];
+			$section_post = get_post($post_id);
+
+			if (! $section_post || 'publish' !== $section_post->post_status) {
+				continue;
+			}
 
 			// ── Visibility check (feature 1e) ─────────────────────────────────
 			if (! $this->passes_visibility_check($post_id)) {
 				continue;
 			}
 
-			// ── Build section content ─────────────────────────────────────────
-			$content = get_the_content();
+			$content = $section_data['content'];
 
 			// ── Dynamic block context ──────────────────────────────────────────
 			// Dynamic blocks read post data from either:
 			//   (a) the global $post             — classic / fallback path
 			//   (b) $block->context['postId']    — block context path (Gutenberg)
 			//
-			// While iterating our sections query, $post is the kcas_section post,
-			// so without intervention those blocks show the section's own data.
+			// While iterating our sections data, $post is undefined / stale.
 			//
-			// Singular pages (single posts, pages, attachments):
+			// Singular pages (single posts, pages):
 			//   Swap $post to the viewed post AND inject its ID into block context.
-			//   Covers: core/post-title, core/post-excerpt, core/post-featured-image.
 			//
 			// Archive pages (category, tag, author, search, date, blog index):
-			//   There is no single "current post". Clear postId/postType from block
-			//   context so post-specific blocks return '' instead of the section's
-			//   own data. Archive-aware blocks (core/archive-title, core/term-
-			//   description) read from get_the_archive_title() / get_queried_object()
-			//   and are unaffected by this filter.
+			//   Clear postId/postType from block context so post-specific blocks
+			//   return '' rather than showing unexpected data.
 			$page_context_post    = null;
 			$block_context_filter = null;
 
@@ -454,8 +568,6 @@ class KCAS_Frontend
 					};
 				}
 			} else {
-				// Archive: strip postId so post-specific blocks render '' rather
-				// than showing the kcas_section's own title / excerpt / etc.
 				$block_context_filter = static function ($context) {
 					unset($context['postId'], $context['postType']);
 					return $context;
@@ -466,20 +578,19 @@ class KCAS_Frontend
 				add_filter('render_block_context', $block_context_filter, 5); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 			}
 
-			$content = apply_filters('the_content', $content); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- intentionally applying the core WP content filter
+			$content = apply_filters('the_content', $content); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 			$content = str_replace(']]>', ']]&gt;', $content);
 
 			if ($block_context_filter) {
 				remove_filter('render_block_context', $block_context_filter, 5); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 			}
 
-			// Restore the section post context for the next loop iteration.
 			if ($page_context_post) {
-				$GLOBALS['post'] = $section_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restoring previous value
+				$GLOBALS['post'] = $section_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restoring context
 				setup_postdata($section_post);
 			}
 
-			$section_html = '<section class="kcas-archive-section" id="kcas-section-' . esc_attr($post_id) . '">';
+			$section_html  = '<section class="kcas-archive-section" id="kcas-section-' . esc_attr($post_id) . '">';
 			$section_html .= $content;
 			$section_html .= '</section>';
 
@@ -489,14 +600,16 @@ class KCAS_Frontend
 			$inner .= $section_html;
 		}
 
+		// Restore the global $post to the main query's current post.
+		// setup_postdata() was called inside the loop; without this reset the
+		// theme would read the wrong $post and the actual page content disappears.
 		wp_reset_postdata();
 
 		if ('' === $inner) {
-			KCAS_Cache::set($location, $position, '', $extra);
 			return '';
 		}
 
-		$wrapper = '<div class="kcas-archive-sections kcas-archive-sections--' . esc_attr($position) . '">';
+		$wrapper  = '<div class="kcas-archive-sections kcas-archive-sections--' . esc_attr($position) . '">';
 		$wrapper .= $inner;
 		$wrapper .= '</div>';
 
@@ -510,9 +623,7 @@ class KCAS_Frontend
 		// ── Developer filter: full output (feature 5) ─────────────────────────
 		$html = apply_filters('kcas_sections_html', $html, $location, $position);
 
-		// ── Store in cache (feature 3a) ───────────────────────────────────────
-		KCAS_Cache::set($location, $position, $html, $extra);
-
+		// Rendered HTML is intentionally NOT cached — see docblock above.
 		return $html;
 	}
 
