@@ -1,10 +1,10 @@
 === Kayce Custom Archive Sections ===
-Contributors: rohitkc32, wpkayce
+Contributors: wpkayce
 Tags: archive, content sections, blog, category, gutenberg
 Requires at least: 6.0
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 2.0.0
 License: GPL-2.0+
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,34 +12,53 @@ Add reusable content sections before or after posts on any archive page — blog
 
 == Description ==
 
-**Kayce Custom Archive Sections** lets you create and manage reusable content areas that appear automatically before or after the post loop on your WordPress archive pages — no theme file editing required.
+Your theme decides what your blog index, category archives, tag pages and search results look like — and usually gives you nowhere to put your own content on them. Adding a newsletter sign-up beneath your blog feed, a disclaimer at the top of one particular category, or a seasonal banner that retires itself on a set date normally means editing theme files, and losing that work the next time the theme updates.
 
-Each section is a regular WordPress post, so you can design it with the **block editor (Gutenberg)** or **Elementor**, publish it once, and it shows up exactly where you set it.
+**Kayce Custom Archive Sections** turns each of those into an ordinary WordPress post. Write it, publish it once, and tell it which pages it belongs on. Nothing is hard-coded into your theme, so nothing breaks when your theme changes.
 
-The plugin works with both **classic PHP themes** and modern **Full Site Editing (FSE) / block themes** like Twenty Twenty-Five — out of the box, with no extra configuration.
+Because each section is a regular post, you design it with the **block editor (Gutenberg)** or **Elementor** — there is no shortcode syntax to learn and no page-builder lock-in. You choose where it appears, whether it sits above or below the posts, and who gets to see it.
+
+It works with both **classic PHP themes** and modern **Full Site Editing (FSE) / block themes** like Twenty Twenty-Five — out of the box, with no extra configuration.
 
 **Archive locations supported:**
 
 * Blog index (Posts page)
+* Front page (static front page)
 * All category archives
 * Specific category archives — target individual categories with a built-in category picker
 * Tag archives
 * Author archives
 * Search results pages
 * Date archives
+* CPT archives — target the archive page of any custom post type
+* CPT singles — target individual posts of any custom post type
+
+**Singular locations supported:**
+
+* Single posts
+* All pages
+* Specific pages — target individual pages with a built-in page picker
 
 **Display controls:**
 
 * **Before or after** the post loop — per section
 * **Active / Inactive toggle** — publish a section without displaying it yet
 * **Visibility by login state** — show to everyone, logged-in users only, or logged-out visitors only
+* **Display scheduling** — optional From / To date pickers; sections outside their date range are automatically hidden
+* **Device visibility** — show on Desktop, Tablet, Mobile, or any combination; implemented in CSS, works with all caching setups
+* **User role targeting** — restrict a section to specific WordPress user roles (e.g. Subscriber, Editor, Administrator)
 
 **Admin experience:**
 
 * At-a-glance list table with Active, Location, Position, and Visibility columns
+* **Drag-drop reordering** — drag the ☰ handle to reorder sections; order saves instantly with no page reload
 * One-click **Duplicate** action to clone any section as a draft
 * **Preview link** in the meta box that jumps straight to the relevant archive page
-* Display order controlled via the standard **Order** field (Page Attributes)
+* Display order controlled via drag-drop or the standard **Order** field (Page Attributes)
+
+**Shortcode:**
+
+* `[kcas_section id="X"]` — embed any section anywhere in your content; all display controls (scheduling, roles, devices) are respected
 
 **Performance & security:**
 
@@ -137,12 +156,39 @@ The included `uninstall.php` permanently deletes all Archive Section posts and t
 
 == Screenshots ==
 
-1. The Archive Sections list table with Active, Location, Position, and Visibility columns.
-2. The Archive Section Settings meta box showing all controls: location, specific-category picker, position, active toggle, visibility, and preview link.
-3. A custom section displayed before the post loop on a category archive page.
-4. A custom section displayed after the post loop on the blog index page.
+1. A section displayed above the post list on the blog index. Sections are ordinary block editor posts, so they inherit your theme's own styling.
+2. Every section at a glance — where each one appears, whether it sits before or after the posts, and who can see it. Drag the handle to reorder them.
+3. Editing a section. The Archive Section Settings panel sits beside your content, so you pick the target pages without leaving the editor.
+4. The full set of display controls: position, visibility by login state, a date range to show within, device targeting, and user roles.
 
 == Changelog ==
+
+= 2.0.0 =
+**New locations**
+
+* Added **Front page** location — targets the static front page independently from the blog index.
+* Added **All pages** location — displays on every WordPress page.
+* Added **Specific pages** location — searchable page picker; section only displays on selected pages.
+* Added **CPT archives** location — targets the archive listing of a specific custom post type.
+* Added **CPT singles** location — targets individual posts of a specific custom post type.
+
+**Display controls**
+
+* **Display scheduling** — optional From / To date pickers. Sections outside their date range are hidden automatically. Dates respect the WordPress site timezone.
+* **Device visibility** — Desktop / Tablet / Mobile toggle checkboxes. Implemented in CSS `@media` queries — works with all caching setups and CDNs.
+* **User role targeting** — restrict a section to specific WordPress user roles. Leave all unchecked for no restriction.
+
+**Shortcode**
+
+* `[kcas_section id="X"]` — embed any section anywhere in WordPress content. All display controls (scheduling, roles, devices) are respected.
+
+**Admin UI**
+
+* Location grid reorganised into four labelled groups: General, Archives, Singular, and Custom Post Types.
+* Searchable **page picker** for Specific pages; **post type dropdown** for CPT locations.
+* **Drag-drop reordering** — drag the ☰ handle in the list table to reorder sections instantly via AJAX.
+* Default list table sort is now `menu_order ASC` so drag-drop order is immediately visible.
+* Duplicate action copies all new meta (pages, CPT, scheduling, devices, roles) to the cloned post.
 
 = 1.1.1 =
 **Bug fixes**
@@ -216,6 +262,9 @@ The included `uninstall.php` permanently deletes all Archive Section posts and t
 * `uninstall.php` for clean removal.
 
 == Upgrade Notice ==
+
+= 2.0.0 =
+Major feature update — adds five new locations (Front page, All pages, Specific pages, CPT archives, CPT singles), display scheduling, device visibility, user role targeting, the `[kcas_section id="X"]` shortcode, and drag-drop list table reordering. All new fields are optional with safe defaults; no data migration required; existing sections are unaffected.
 
 = 1.1.1 =
 Bug fix release — resolves section display issues on FSE / block themes (single posts, After Header position, layout style breaking on reload), post content disappearing after sections render, stale output after theme switch, and After Header sections staying inside the sidebar column on ColorMag and similar themes.
