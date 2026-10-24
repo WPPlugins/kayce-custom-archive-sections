@@ -7,6 +7,25 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [2.2.1] — 2026-10-24
+
+### Fixed
+
+- **CPT singles** location never matched. `resolve_locations()` tested `is_single()` before the CPT-singles branch, and `is_single()` is true for every post type except pages and attachments, so custom post type singles always resolved to `single_post`. The check is now `is_singular('post')`, so CPT singles reach `cpt_singles` and `single_post` covers blog posts only. Applies to both the classic and block-theme pipelines, which share `resolve_locations()`.
+
+## [2.2.0] — 2026-10-13
+
+### Added
+
+- **Specific terms** location. Targets individual terms within any public custom taxonomy, completing the pair started in 2.1.0 — `taxonomy_archives` covers a whole taxonomy, `specific_terms` covers chosen terms inside it. Mirrors how `specific_categories` relates to `category_archives`.
+- Searchable term picker in the meta box. All term lists render up front and are switched client-side, so changing taxonomy costs no request.
+- `kcas_terms_picker_limit` filter for sites whose taxonomies exceed the default 500-term cap.
+
+### Changed
+
+- `resolve_locations()` now returns both `taxonomy_archives` and `specific_terms` on `is_tax()` pages, with the term ID as the cache suffix for the latter.
+- Submitted term IDs are validated against the section's saved taxonomy on save, and the taxonomy is re-checked on display, so switching taxonomy cannot leave a section matching terms from the previous one.
+
 ## [2.1.0] — 2026-10-13
 
 ### Added
@@ -169,6 +188,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+[2.2.0]: https://github.com/wpkayce/kayce-custom-archive-sections/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/wpkayce/kayce-custom-archive-sections/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/wpkayce/kayce-custom-archive-sections/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/wpkayce/kayce-custom-archive-sections/compare/v1.1.0...v1.1.1
